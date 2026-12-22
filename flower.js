@@ -1,164 +1,272 @@
-// Әр «Ия» сайын өсіп, соңында толық ашылатын гүл (WebGL2, кітапханасыз)
+// Нүктелерден құралған жарқыраған лалагүлдер. Әр «Ия» сайын өсіп, соңында ашылады (WebGL2, кітапханасыз)
 window.Flower = (() => {
   const canvas = document.getElementById("flower");
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true });
+  const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
   if (!gl) return { stage() {} };
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  const VS = `#version 300 es
+  const HEAD = `#version 300 es
   precision highp float;
-  layout(location=0) in vec2 a_g;      // u: 0..1, s: -1..1
-  layout(location=1) in vec4 a_i;      // түрі, k, азимут, тұқым
-  uniform float u_t,u_grow,u_bloom,u_aspect,u_dist,u_ty,u_off,u_fall;
-  out vec3 v_n; out vec3 v_p; out vec2 v_g; flat out vec4 v_i;
-  const float H=3.1;
-  mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
-  vec3 stem(float h){float w=.05*sin(u_t*.7)*h/H;return vec3(.16*sin(h*1.05)+w,h,.0);}
   float sst(float a,float b,float x){x=clamp((x-a)/(b-a),0.,1.);return x*x*(3.-2.*x);}
+  float h1(float n){return fract(sin(n*127.1)*43758.5453);}
+  float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+  float fbm(vec2 p){float a=.5,r=0.;for(int i=0;i<4;i++){r+=a*vn(p);p=p*2.03+7.1;a*=.5;}return r;}
+  `;
+  const VS = HEAD + `
+  layout(location=0) in vec2 a_g;
+  layout(location=1) in vec4 a_i;   // түрі, гүл/сабақ нөмірі, бұрыш, тұқым
+  layout(location=2) in vec4 a_j;   // түріне қарай параметрлер
+  uniform float u_t,u_grow,u_bloom,u_base;
+  uniform vec2 u_px;                // бірлік -> clip
+  out vec3 v_n; out vec3 v_p; out vec2 v_g; flat out vec4 v_i;
 
-  vec3 petal(vec2 g,float k,float az,float sd,bool sepal){
-    float u=sin(clamp(g.x,0.,1.)*1.5708),s=g.y;
-    float b=sst(.0,1.,clamp(u_bloom*1.5-(1.-k)*.5,0.,1.));
-    float len=mix(.62,1.18,k)*(.94+.12*fract(sd*7.3));
-    float wid=mix(.34,.62,k);
-    if(sepal){len=.72;wid=.17;b=u_bloom;}
-    float r=.03+.05*k,y=0.,st=u/12.;
-    for(int i=0;i<12;i++){
-      float q=(float(i)+.5)*st;
-      float cl=1.05-1.25*sst(0.,.55,q)-.12*q;
-      float op=mix(.75,1.72,k)-mix(.95,.95,k)*sst(0.,.62,q)+mix(.12,1.0,k*k)*sst(.62,1.,q);
-      if(sepal){cl=1.15-1.2*sst(0.,.5,q);op=1.9+.5*q;}
-      float th=mix(cl,op,b)+.07*sin(sd*40.);
-      r+=sin(th)*len*st; y+=cos(th)*len*st;
-    }
-    r=max(r,.012);
-    float w=sepal?wid*sqrt(u+.02)*(1.-u*u):wid*pow(u+.01,.55)*sqrt(max(0.,1.-pow(u,5.)));
-    float e=s*s;
-    float ruf=(sin(s*5.+sd*60.)*.6+sin(s*11.+sd*31.)*.4)*.045*u*u*u*b*(.4+k);
-    if(!sepal){r+=ruf-e*.05*b*u; y+=ruf*.8+e*.07*b*u-.05*(1.-abs(s))*sst(.8,1.,u)*b*-.6;}
-    float ph=az+s*w/(r+.10);
-    return vec3(r*cos(ph),y,r*sin(ph));
+  vec3 stem(float i,float h){
+    vec3 a=vec3(.06+.05*(i-1.)*(i>1.5?1.:-1.),-.25,0.),b,c;
+    if(i<.5){b=vec3(.02,.95,-.1);c=vec3(.08,1.93,-.15);}
+    else if(i<1.5){b=vec3(.02,.62,.1);c=vec3(-.40,1.02,.35);}
+    else{b=vec3(.14,.35,.05);c=vec3(.40,.80,.15);}
+    vec3 p=mix(mix(a,b,h),mix(b,c,h),h);
+    p.x+=.022*sin(u_t*.6+i*1.7)*h*h; return p;
+  }
+  float front(float i){return max(.02,clamp(u_grow*1.25-(i<.5?0.:.12+.1*(i-1.)),0.,1.));}
+  float bloomOf(float i){return i>1.5?.05*u_bloom:clamp(u_bloom*1.2-(i<.5?0.:.2),0.,1.);}
+  vec3 facing(float i,float b){
+    vec3 up=i<.5?vec3(.05,1.,.12):i<1.5?vec3(-.45,1.,.25):vec3(.42,1.,.12);
+    vec3 op=i<.5?vec3(.06,.66,.76):vec3(-.30,.42,.86);
+    return normalize(mix(up,op,sst(0.,.8,b)));
+  }
+  vec3 orient(vec3 p,vec3 n){
+    vec3 x=normalize(cross(n,vec3(0.,0.,1.)+vec3(0.,.001,0.))),z=cross(x,n);
+    return x*p.x+n*p.y+z*p.z;
   }
   vec3 place(vec2 g){
-    float ty=a_i.x,k=a_i.y,az=a_i.z,sd=a_i.w;
-    float top=max(u_grow,.001)*H;
-    if(ty<.5||ty>3.5&&ty<4.5){                      // күлте, тостағанша
-      float sc=mix(.0,1.,sst(.2,.62,u_grow))*mix(.62,1.,u_bloom);
-      vec3 p=petal(g,k,az,sd,ty>3.5);
-      p.y-=.04; p*=sc;
-      p.xz=rot(calmspin())*p.xz;
-      p.yz=rot(mix(.18,.78,u_bloom))*p.yz;
-      p.xy=rot(-.10+.03*sin(u_t*.7))*p.xy;
-      return p+stem(top);
+    float ty=a_i.x,id=a_i.y,az=a_i.z,sd=a_i.w,u=g.x,s=g.y,PI=3.14159;
+    if(ty<1.5){                                    // 0 күлте, 1 аталық
+      float f=front(id),b=bloomOf(id);
+      float sc=mix(.16,1.,sst(.35,1.,f))*(id<.5?1.:id<1.5?.94:.98);
+      vec3 p; float r=.035,y=0.,k=a_j.x,st=u/14.;
+      if(ty<.5){
+        u=sin(clamp(u,0.,1.)*1.5708); st=u/14.;
+        float len=mix(.90,.86,k);
+        for(int i=0;i<14;i++){
+          float q=(float(i)+.5)*st;
+          float cl=.36-.62*sst(.1,1.,q);
+          float op=.30+.50*sst(.1,.5,q)+1.15*sst(.42,1.,q)+.10*sin(sd*40.)-.12*k;
+          float th=mix(cl,op,b); r+=sin(th)*len*st; y+=cos(th)*len*st;
+        }
+        float W=mix(.19,.285,k)*mix(.62,1.,b);
+        float w=W*pow(max(sin(PI*pow(u*.94+.06,.88)),0.),.8)+.012*(1.-u);
+        float e=s*s;
+        y+=e*.07*b*sst(.1,.5,u)+.022*sin(u*15.+sd*30.+sign(s)*1.3)*e*b*u;
+        float R=max(r,.03)+mix(.02,.22,b);
+        float ph=s*w/R;
+        p=vec3((r+R*(cos(ph)-1.))*1.,y,R*sin(ph));
+        r=1.;
+      }else{
+        float L=(a_j.x>.5?.66:.55)*mix(.5,1.,b),sp=a_j.x>.5?.05:.30+.08*sin(sd*30.);
+        float x=L*u*(sp*.7+sp*u*.9)*b; y=L*u*(1.-.12*u);
+        float an=sst(.86,.89,u)*(1.-sst(.985,1.,u));
+        float rad=a_j.x>.5?.016+.018*an:.010+.020*an;
+        rad*=1.-sst(.985,1.,u);
+        float a=s*PI; p=vec3(x+cos(a)*rad,y,sin(a)*rad);
+      }
+      float c=cos(az),q=sin(az); p=vec3(c*p.x-q*p.z,p.y,q*p.x+c*p.z);
+      return stem(id,f)+orient(p*sc,facing(id,b));
     }
-    if(ty<1.5){                                     // жапырақ
-      float h=k*H, gr=sst(k,k+.28,u_grow)*(k<.1?.5:1.);
-      float u=g.x,L=1.15*gr,w=.23*gr*pow(sin(3.14159*pow(u,.72)),.9);
-      float r=u*L,yy=L*(.62*u-.55*u*u)+.03*sin(u_t*.9+sd*9.)*u;
-      vec3 p=vec3(r,yy+abs(g.y)*w*.45+.012*sin(u*26.)*abs(g.y),g.y*w);
-      p.xz=rot(az)*p.xz;
-      return p+stem(min(h,top));
+    if(ty<2.5){                                    // сабақ
+      float f=front(id),h=u*f; vec3 c=stem(id,h),d=stem(id,min(h+.02,1.02))-c;
+      vec2 n=normalize(vec2(-d.y,d.x)); float a=s*PI,r=mix(.042,.026,h)*sst(0.,.2,f);
+      return c+vec3(n*cos(a)*r,sin(a)*r);
     }
-    if(ty<2.5){                                     // сабақ
-      float h=g.x*top,a=g.y*3.14159,r=mix(.036,.046,1.-g.x)*sst(0.,.15,u_grow);
-      return stem(h)+vec3(cos(a)*r,0.,sin(a)*r);
+    if(ty<3.5){                                    // жапырақ
+      float h=a_j.x,gr=sst(h,h+.4,front(id)),L=a_j.y*gr;
+      vec3 b=stem(id,h); float ang=az-a_j.z*u*u+.03*sin(u_t*.7+sd*20.)*u;
+      vec2 d=vec2(cos(ang),sin(ang)),n=vec2(-d.y,d.x);
+      float w=.075*gr*pow(max(sin(PI*pow(u*.95+.05,.7)),0.),.9);
+      return b+vec3(d*L*u+n*s*w,.10*u+abs(s)*w*.8+.05);
     }
-    // ұшқан күлте
-    float T=u_t*(.05+.03*fract(sd*5.))+sd,c=fract(T);
-    vec3 p=vec3((g.x-.5)*.26,.0,g.y*.10*sqrt(max(0.,1.-pow(abs(g.x*2.-1.),3.))));
-    p.y=.9*(p.x*p.x)+2.*p.z*p.z;
-    p.xy=rot(u_t*(.6+k)+sd*20.)*p.xy; p.yz=rot(u_t*.7+sd*11.)*p.yz;
-    p*=u_fall;
-    return p+vec3((k-.5)*4.6+.35*sin(u_t*.8+sd*30.),u_ty+2.6-c*5.6,sin(sd*50.)*1.1);
+    // жіңішке талшық
+    float f=sst(.05+.3*sd,.6+.4*sd,u_grow),L=a_j.y*f,ang=az-a_j.z*u;
+    vec2 d=vec2(cos(ang),sin(ang)); float r=.0065*(1.-.6*u)*sst(0.,.1,f);
+    return vec3(.06+a_j.x,-.2,-.2)+vec3(d*L*u+vec2(-d.y,d.x)*s*r+vec2(.02*sin(u*9.+sd*40.+u_t*.5)*u,0.),0.);
   }
-  `.replace("calmspin()", calm ? ".4" : "u_t*.07") + `
   void main(){
-    vec3 p=place(a_g);
-    float e=.012;
-    float du=a_g.x>.9?-e:e, ds=a_g.y>.9?-e:e;
-    vec3 a=(place(a_g+vec2(du,0.))-p)/du,b=(place(a_g+vec2(0.,ds))-p)/ds;
-    v_n=cross(a,b); v_p=p; v_g=a_g; v_i=a_i;
-    vec3 q=p-vec3(.08,u_ty,u_dist);
-    float f=2.6;
-    gl_Position=vec4(q.x*f/u_aspect,q.y*f+u_off*-q.z,(-q.z-.5)/19.5*2.*-q.z+q.z,-q.z);
+    vec3 p=place(a_g); float e=.012,du=a_g.x>.9?-e:e,ds=a_g.y>.9?-e:e;
+    v_n=cross((place(a_g+vec2(du,0.))-p)/du,(place(a_g+vec2(0.,ds))-p)/ds);
+    v_p=p; v_g=a_g; v_i=a_i;
+    float w=1.-p.z*.10;
+    gl_Position=vec4(p.x*u_px.x,p.y*u_px.y+u_base*w,-p.z*.4*w,w);
   }`;
-  const FS = `#version 300 es
-  precision highp float;
+  const FS = HEAD + `
   in vec3 v_n; in vec3 v_p; in vec2 v_g; flat in vec4 v_i;
-  uniform float u_dist,u_ty,u_bloom,u_fall;
-  out vec4 o;
+  uniform float u_t,u_bloom; out vec4 o;
   void main(){
-    vec3 V=normalize(vec3(.08,u_ty,u_dist)-v_p);
-    vec3 N=normalize(v_n+vec3(1e-6)); if(dot(N,V)<0.)N=-N;
-    vec3 L=normalize(vec3(-.45,.8,.6));
-    float d=dot(N,L),wrap=clamp(d*.6+.4,0.,1.),back=clamp(-d,0.,1.);
-    float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
-    float ty=v_i.x,u=v_g.x,s=v_g.y; vec3 c;
-    if(ty<.5||ty>4.6){
-      float k=ty<.5?v_i.y:.8;
-      vec3 deep=vec3(.60,.05,.13),mid=vec3(.96,.30,.31),tip=vec3(1.,.72,.63);
-      if(ty<.5)u=sin(u*1.5708);
-      float g=smoothstep(.1,1.,u);
-      c=mix(deep,mid,smoothstep(0.,.62,g)); c=mix(c,tip,smoothstep(.5,1.,g)*mix(.35,.85,k));
-      c*=1.-.07*pow(.5+.5*sin(s*34.+u*5.),3.)*(1.-u*.5);
-      float ao=mix(.34,1.,smoothstep(.05,.85,u))*mix(.72,1.,k);
-      c=c*mix(vec3(.50,.13,.20),vec3(1.12),wrap*ao)+c*back*vec3(.5,.18,.16)+vec3(1.,.72,.62)*rim*.22*u;
-    }else{
-      vec3 lo=vec3(.07,.25,.17),hi=vec3(.36,.62,.36);
-      c=mix(lo,hi,wrap*.85);
-      if(ty<1.5){c*=1.-.35*exp(-abs(s)*22.);c*=.93+.07*sin((abs(s)*1.4-u)*46.);}
-      c+=vec3(.5,.75,.55)*rim*.18;
-    }
-    o=vec4(pow(c,vec3(.92)),1.);
+    vec3 N=normalize(v_n+vec3(1e-6)); if(N.z<0.)N=-N;
+    float d=clamp(dot(N,normalize(vec3(-.35,.65,.65)))*.6+.4,0.,1.),rim=pow(1.-N.z,2.5);
+    float ty=v_i.x,u=v_g.x,s=abs(v_g.y); vec3 c;
+    if(ty<.5){
+      u=sin(u*1.5708);
+      float vein=.5+.5*sin(v_g.y*22.+sin(u*7.+v_i.w*9.)*.8),n=fbm(vec2(u*6.+v_i.w*30.,v_g.y*3.));
+      vec3 body=mix(vec3(.36,.05,.22),vec3(.82,.30,.57),d*(.45+.75*n));
+      body*=.80+.28*vein;
+      float open=v_i.y>1.5?.0:sst(.15,.7,u_bloom);
+      float throat=(1.-sst(.16,.52,u+.12*s))*open;
+      body=mix(body,vec3(.93,.90,.84)*(.55+.5*d),throat*.92);
+      if(open<.9)body=mix(body,vec3(.42,.52,.28)*(.4+.7*d),(1.-sst(.0,.35,u))*(1.-open)*.8);
+      body+=vec3(.45,.25,.38)*exp(-s*13.)*(1.-u)*.6;
+      float edge=max(sst(.78,.97,s),sst(.955,1.,u));
+      c=mix(body,vec3(1.,.84,.94),edge*.92)+vec3(.55,.2,.42)*rim*.35;
+    }else if(ty<1.5){
+      c=mix(vec3(.72,.80,.58),vec3(.95,.95,.82),d);
+      c=mix(c,vec3(.95,.47,.14)*(.6+.6*d),sst(.855,.88,u)*step(v_i.w,.9));
+    }else if(ty<3.5){
+      float y=sst(1.5,-.1,v_p.y);
+      c=mix(vec3(.16,.34,.17),vec3(.46,.66,.38),d);
+      c=mix(c,vec3(.80,.86,.58)*(.5+.6*d),y*(ty<2.5?.85:.35));
+      if(ty>2.5){c*=.72+.28*sst(.0,.14,s);c+=vec3(.42,.55,.36)*sst(.72,.98,s)*.7;}
+      c+=vec3(.4,.5,.3)*rim*.3;
+    }else c=mix(vec3(.40,.50,.28),vec3(.30,.12,.22),u)*.85*(1.-u*.6);
+    o=vec4(c,1.);
   }`;
-  const prog = gl.createProgram();
-  for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
-    const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
-    gl.attachShader(prog, sh);
-  }
-  gl.linkProgram(prog); gl.useProgram(prog);
+  const QUAD = `#version 300 es
+  void main(){gl_Position=vec4(vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.),.999,1.);}`;
+  const SMOKE = HEAD + `
+  uniform vec2 u_res; uniform float u_t,u_smoke,u_mid; out vec4 o;
+  void main(){
+    vec2 p=(gl_FragCoord.xy-vec2(.5,u_mid)*u_res)/min(u_res.x*1.15,u_res.y*.7);
+    vec2 q=p*vec2(2.5,1.7)+vec2(0.,-u_t*.055);
+    vec2 w=vec2(fbm(q+u_t*.03),fbm(q+vec2(5.2,1.3)-u_t*.02));
+    float n=fbm(q+2.6*w);
+    float veil=sst(.42,.72,n)*.42,line=exp(-pow((n-.50)/.016,2.))*.55+exp(-pow((n-.62)/.012,2.))*.35;
+    float m=1.-sst(.25,.82,length(p*vec2(1.,.82)));
+    vec3 c=(vec3(.46,.15,.32)*veil+vec3(.62,.30,.48)*line)*m*u_smoke*1.55;
+    o=vec4(vec3(.012,.004,.010)+c,1.);
+  }`;
+  const POST = HEAD + `
+  uniform sampler2D u_tex; uniform vec2 u_res,u_cells; uniform float u_t,u_spark,u_mid; out vec4 o;
+  void main(){
+    vec2 uv=gl_FragCoord.xy/u_res,g=uv*u_cells,id=floor(g),f=fract(g)-.5;
+    vec3 c=textureLod(u_tex,(id+.5)/u_cells,0.).rgb;
+    float l=max(c.r,max(c.g,c.b));
+    // әр ұяшық бір алмас: жарық болған сайын үлкенірек
+    float tw=h2(id),z=.5+.5*sin(u_t*(1.+2.*tw)+tw*60.);
+    float r=mix(.24,.52,sqrt(clamp(l,0.,1.))),d=length(f*vec2(1.,1.12));
+    float m=1.-smoothstep(r-.13,r+.05,d);
+    vec3 col=c*m*(1.12+.35*(tw-.5));
+    col+=vec3(1.,.86,.95)*m*step(.955,tw)*pow(z,6.)*smoothstep(.22,.6,l)*.8;
+    col+=c*exp(-dot(f+vec2(.12,-.12),f+vec2(.12,-.12))*34.)*.35;
+    vec3 gl=vec3(0.); vec2 px=1./u_cells;
+    for(int i=0;i<8;i++){float a=float(i)*.7854+.3;vec2 v=vec2(cos(a),sin(a));
+      gl+=textureLod(u_tex,uv+v*px*2.2,2.).rgb*.55+textureLod(u_tex,uv+v*px*6.5,3.5).rgb*.45;}
+    gl/=8.; col+=gl*gl*1.15+gl*.10;
+    // төрт қырлы ұшқындар
+    for(int i=0;i<16;i++){float n=float(i)+1.;
+      vec2 q=vec2(.06+.88*h1(n),u_mid+(h1(n+40.)-.5)*.62);
+      vec2 e=(uv-q)*u_res/u_res.y*844.; if(abs(e.x)>13.||abs(e.y)>13.)continue;
+      float b=pow(.5+.5*sin(u_t*(.7+h1(n+9.))+n*2.4),5.),R=5.+6.*h1(n+70.);
+      vec2 t=abs(e); float st=exp(-t.x*1.5)*max(0.,1.-t.y/R)+exp(-t.y*1.5)*max(0.,1.-t.x/R)+exp(-dot(e,e)*.18)*.5;
+      col+=vec3(1.,.9,.96)*st*b*u_spark;}
+    o=vec4(col,1.);
+  }`;
+  const make = (v, f) => {
+    const p = gl.createProgram();
+    for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) {
+      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+      gl.attachShader(p, sh);
+    }
+    gl.linkProgram(p);
+    const cache = {};
+    return { p, u: n => cache[n] ??= gl.getUniformLocation(p, "u_" + n) };
+  };
+  const plant = make(VS, FS), smoke = make(QUAD, SMOKE), post = make(QUAD, POST);
 
-  const NU = 30, NS = 20, verts = [], idx = [];
+  const NU = 26, NS = 14, verts = [], idx = [];
   for (let i = 0; i <= NU; i++) for (let j = 0; j <= NS; j++) verts.push(i / NU, j / NS * 2 - 1);
   for (let i = 0; i < NU; i++) for (let j = 0; j < NS; j++) {
     const a = i * (NS + 1) + j, b = a + NS + 1; idx.push(a, b, a + 1, b, b + 1, a + 1);
   }
-  const inst = [], rnd = n => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
-  const N = 40;
-  for (let i = 0; i < N; i++) inst.push(0, i / (N - 1), i * 2.39996 + rnd(i) * .3, rnd(i + 9));
-  for (let i = 0; i < 5; i++) inst.push(4, 1, i * 1.2566 + .3, rnd(i + 70));
-  inst.push(1, .05, .1, .4, 1, .09, 3.0, .7);
-  inst.push(1, .20, .35, .2, 1, .36, 2.75, .6, 1, .55, -.45, .9);
-  inst.push(2, 0, 0, 0);
-  if (!calm) for (let i = 0; i < 16; i++) inst.push(5, rnd(i + 200), 0, rnd(i + 300));
-  const buf = (target, data) => { gl.bindBuffer(target, gl.createBuffer()); gl.bufferData(target, data, gl.STATIC_DRAW); };
-  buf(gl.ARRAY_BUFFER, new Float32Array(verts));
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const rnd = n => { const x = Math.sin(n * 91.7) * 43758.5453; return x - Math.floor(x); };
+  const inst = [], add = (...a) => inst.push(...a, ...Array(8 - a.length).fill(0));
+  for (let h = 0; h < 3; h++) {
+    for (let i = 0; i < 6; i++) add(0, h, i * Math.PI / 3 + .35 + h * .4, rnd(h * 7 + i), i % 2);
+    if (h < 2) { for (let i = 0; i < 6; i++) add(1, h, i * Math.PI / 3 + .1 + h, rnd(h * 9 + i + 50) * .85); add(1, h, 0, .95, 1); }
+    add(2, h, 0, 0);
+  }
+  //       сабақ бұрыш  тұқым  биіктік ұзындық иілу
+  add(3, 0, .55, .1, .74, .78, .25); add(3, 0, 2.75, .3, .34, .72, -.35); add(3, 2, .95, .5, .34, .80, .5);
+  add(3, 1, 2.5, .7, .26, .74, -.55); add(3, 2, .45, .9, .18, .72, .3); add(3, 0, 2.2, .6, .5, .5, -.4);
+  for (let i = 0; i < 34; i++) {
+    const a = (rnd(i + 200) - .5) * 1.7;
+    add(4, 0, Math.PI / 2 - a, rnd(i + 300), a * .06, .8 + 1.1 * rnd(i + 400), a * .7 + (rnd(i + 500) - .5) * .5);
+  }
+  const vao = gl.createVertexArray(), empty = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buf = (t, d) => { gl.bindBuffer(t, gl.createBuffer()); gl.bufferData(t, d, gl.STATIC_DRAW); };
+  buf(gl.ARRAY_BUFFER, new Float32Array(verts)); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   buf(gl.ARRAY_BUFFER, new Float32Array(inst));
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(1, 1);
+  for (const l of [1, 2]) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 4, gl.FLOAT, false, 32, (l - 1) * 16); gl.vertexAttribDivisor(l, 1); }
   buf(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx));
-  gl.enable(gl.DEPTH_TEST);
 
-  const loc = {}; for (const n of ["t", "grow", "bloom", "aspect", "dist", "ty", "off", "fall"]) loc[n] = gl.getUniformLocation(prog, "u_" + n);
-  // әр кезең: сабақ, ашылу, камера қашықтығы, көздеу биіктігі, экрандағы ығысу, ұшқан күлте
+  const tex = gl.createTexture(), out = gl.createFramebuffer(), ms = gl.createFramebuffer(), rc = gl.createRenderbuffer(), rd = gl.createRenderbuffer();
+  let W = 0, H = 0, fw = 0, fh = 0, cw = 0, ch = 0;
+  function resize(w, h, cssW, cssH) {
+    canvas.width = W = w; canvas.height = H = h;
+    const cell = Math.max(3, Math.min(4, cssW / 125));
+    cw = Math.round(cssW / cell); ch = Math.round(cssH / cell); fw = cw * 2; fh = ch * 2;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rc); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, fw, fh);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rc);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rd); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, fw, fh);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rd);
+  }
+
+  // base: гүл түбінің экрандағы орны (0 — төменгі шет), mid: түтін ортасы
   const S = [
-    { grow: .3, bloom: 0,   dist: 9,   ty: 1.7, off: -.46, fall: 0 },
-    { grow: .5,  bloom: 0,   dist: 9,   ty: 1.7, off: -.46, fall: 0 },
-    { grow: .78, bloom: .12, dist: 9,   ty: 1.7, off: -.46, fall: 0 },
-    { grow: .86, bloom: .34, dist: 8.6, ty: 1.8, off: -.44, fall: 0 },
-    { grow: 1,   bloom: 1,   dist: 6.6, ty: 3.2, off: .26,  fall: 1 }
+    { grow: .34, bloom: 0,   base: .02, mid: .30, smoke: .35, spark: .25 },
+    { grow: .66, bloom: 0,   base: .02, mid: .30, smoke: .45, spark: .35 },
+    { grow: 1,   bloom: .06, base: .02, mid: .32, smoke: .55, spark: .5 },
+    { grow: 1,   bloom: .3,  base: .02, mid: .34, smoke: .7,  spark: .7 },
+    { grow: 1,   bloom: 1,   base: .33, mid: .64, smoke: 1,   spark: 1 }
   ];
-  const cur = { ...S[0], grow: 0 }; let goal = S[0], last = 0, time = 0, slow = 1.1;
+  const cur = { ...S[0], grow: 0, smoke: 0, spark: 0 }; let goal = S[0], last = 0, time = 0;
   function frame(now) {
-    const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; time += calm ? 0 : dt;
-    for (const k in cur) cur[k] += (goal[k] - cur[k]) * (calm ? 1 : 1 - Math.exp(-dt * (k === "bloom" ? slow * .6 : slow)));
-    const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniform1f(loc.t, time + 3); gl.uniform1f(loc.aspect, w / h);
-    for (const k in cur) gl.uniform1f(loc[k], cur[k]);
-    gl.drawElementsInstanced(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0, inst.length / 4);
+    const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (!calm) time += dt;
+    for (const k in cur) cur[k] += (goal[k] - cur[k]) * (calm ? 1 : 1 - Math.exp(-dt * (k === "bloom" ? .65 : 1.1)));
+    const dpr = Math.min(devicePixelRatio || 1, 2), cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+    const w = Math.round(cssW * dpr), h = Math.round(cssH * dpr);
+    if (w !== W || h !== H) resize(w, h, cssW, cssH);
+    const t = time + 5, unit = Math.min(cssW / 2.45, cssH * .205);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms); gl.viewport(0, 0, fw, fh);
+    gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(empty); gl.useProgram(smoke.p);
+    gl.uniform2f(smoke.u("res"), fw, fh); gl.uniform1f(smoke.u("t"), t);
+    gl.uniform1f(smoke.u("smoke"), cur.smoke); gl.uniform1f(smoke.u("mid"), cur.mid);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(vao); gl.useProgram(plant.p);
+    gl.uniform1f(plant.u("t"), t); gl.uniform1f(plant.u("grow"), cur.grow); gl.uniform1f(plant.u("bloom"), cur.bloom);
+    gl.uniform2f(plant.u("px"), 2 * unit / cssW, 2 * unit / cssH); gl.uniform1f(plant.u("base"), cur.base * 2 - 1);
+    gl.drawElementsInstanced(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0, inst.length / 8);
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out);
+    gl.blitFramebuffer(0, 0, fw, fh, 0, 0, fw, fh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(empty); gl.useProgram(post.p);
+    gl.uniform2f(post.u("res"), w, h); gl.uniform2f(post.u("cells"), cw, ch); gl.uniform1f(post.u("t"), t);
+    gl.uniform1f(post.u("spark"), cur.spark); gl.uniform1f(post.u("mid"), cur.mid);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

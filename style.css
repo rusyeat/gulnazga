@@ -4,11 +4,11 @@
 @font-face{font-family:Golos;src:url(fonts/golos-text-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;font-weight:400 900}
 @font-face{font-family:Golos;src:url(fonts/golos-text-cyrillic-ext-wght-normal.woff2) format("woff2");unicode-range:U+0460-052F;font-weight:400 900}
 
-:root{--night:#0e2b2c;--dusk:#2a5a55;--cream:#fff1e6;--petal:#ff8f86;--ink:#3a0f16}
+:root{--night:#020001;--cream:#fff0f6;--petal:#ff9fcb;--ink:#360820}
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden}
-body{background:radial-gradient(120% 70% at 50% 42%,var(--dusk),var(--night) 75%);color:var(--cream);font-family:Golos,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+body{background:var(--night);color:var(--cream);font-family:Golos,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 #flower{position:fixed;inset:0;width:100%;height:100%}
 #stage{position:relative;height:100dvh;padding:max(24px,env(safe-area-inset-top)) 24px max(28px,env(safe-area-inset-bottom))}
 
@@ -18,13 +18,13 @@ h1{font:400 clamp(2.1rem,9vw,4rem)/1.12 Yeseva,serif;text-wrap:balance;max-width
 #answers{display:flex;justify-content:center;gap:16px;margin-top:32px;min-height:56px}
 button{font:600 1.125rem/1 Golos,system-ui,sans-serif;min-width:124px;height:56px;padding:0 28px;border-radius:28px;border:0;cursor:pointer;touch-action:manipulation}
 #yes,#again{background:var(--petal);color:var(--ink);transition:transform .25s,background .2s}
-#yes:hover,#again:hover{background:#ffa69e}
-#no{background:#173c3c;color:var(--cream);box-shadow:inset 0 0 0 1.5px #ffffff59;z-index:5}
+#yes:hover,#again:hover{background:#ffb6d8}
+#no{background:#260d1d;color:var(--cream);box-shadow:inset 0 0 0 1.5px #ffffff59;z-index:5}
 #no.loose{position:fixed;left:0;top:0;transition:transform .22s cubic-bezier(.2,.9,.3,1.2)}
 button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
 
 #letter{position:absolute;left:24px;right:24px;bottom:max(28px,env(safe-area-inset-bottom));height:30%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;text-align:center}
-#letter::before{content:"";position:fixed;inset:56% 0 0;background:linear-gradient(transparent,#0e2b2cd9 34%,#0e2b2cf2);animation:veil 2.5s both}
+#letter::before{content:"";position:fixed;inset:60% 0 0;background:linear-gradient(transparent,#020001e0 26%,#020001);animation:veil 2.5s both}
 #letter>*{position:relative}
 @keyframes veil{from{opacity:0}}
 #line{font:400 clamp(1.65rem,7vw,3rem)/1.24 Yeseva,serif;text-wrap:balance;max-width:17em;transition:opacity .35s}
