@@ -231,11 +231,11 @@ window.Flower = (() => {
 
   // base: гүл түбінің экрандағы орны (0 — төменгі шет), mid: түтін ортасы
   const S = [
-    { grow: .34, bloom: 0,   base: .02, mid: .30, smoke: .35, spark: .25 },
-    { grow: .66, bloom: 0,   base: .02, mid: .30, smoke: .45, spark: .35 },
-    { grow: 1,   bloom: .06, base: .02, mid: .32, smoke: .55, spark: .5 },
-    { grow: 1,   bloom: .3,  base: .02, mid: .34, smoke: .7,  spark: .7 },
-    { grow: 1,   bloom: 1,   base: .33, mid: .64, smoke: 1,   spark: 1 }
+    { grow: .34, bloom: 0,   base: .02, mid: .30, smoke: .35, spark: .25, size: .17 },
+    { grow: .66, bloom: 0,   base: .02, mid: .30, smoke: .45, spark: .35, size: .17 },
+    { grow: 1,   bloom: .06, base: .02, mid: .32, smoke: .55, spark: .5, size: .17 },
+    { grow: 1,   bloom: .3,  base: .02, mid: .34, smoke: .7,  spark: .7, size: .17 },
+    { grow: 1,   bloom: 1,   base: .33, mid: .64, smoke: 1,   spark: 1, size: .205 }
   ];
   const cur = { ...S[0], grow: 0, smoke: 0, spark: 0 }; let goal = S[0], last = 0, time = 0;
   function frame(now) {
@@ -244,7 +244,7 @@ window.Flower = (() => {
     const dpr = Math.min(devicePixelRatio || 1, 2), cssW = canvas.clientWidth, cssH = canvas.clientHeight;
     const w = Math.round(cssW * dpr), h = Math.round(cssH * dpr);
     if (w !== W || h !== H) resize(w, h, cssW, cssH);
-    const t = time + 5, unit = Math.min(cssW / 2.45, cssH * .205);
+    const t = time + 5, unit = Math.min(cssW / 2.45, cssH * cur.size);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, ms); gl.viewport(0, 0, fw, fh);
     gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST);
